@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>동아리실의 봄 - 도트 미연시</title>
+<meta name="claude:search" content="대학생 동아리실을 배경으로 한 레트로 도트 스타일 미연시(비주얼 노벨) 프로토타입. 대사를 넘기다 선택지 3개 중 하나를 고르면 호감도가 오르고 결과가 갈린다. 8비트 느낌의 픽셀 그래픽.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#1b1a2e;--box:#23224a;--line:#f5d9a8;--txt:#fff6e6;--accent:#ff6b9a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:'DotGothic16','Malgun Gothic','Apple SD Gothic Neo',sans-serif;display:flex;flex-direction:column;align-items:center;padding:12px}
+h1{font-size:16px;margin:4px 0 10px;letter-spacing:1px}
+#game{position:relative;width:100%;max-width:960px;aspect-ratio:16/9;border:4px solid var(--line);box-shadow:0 0 0 4px #000;overflow:hidden;cursor:pointer;user-select:none;background:#000}
+canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+#bg{position:absolute;inset:0;background:#2b2a4d center/cover no-repeat;display:flex;align-items:center;justify-content:center;image-rendering:pixelated}
+#bgname{font-size:clamp(20px,6vw,56px);opacity:.45;letter-spacing:4px}
+#photo{position:absolute;left:50%;bottom:0;height:85%;transform:translateX(-50%);display:none}
+#place{position:absolute;right:8px;top:8px;background:#000a;border:2px solid var(--line);padding:4px 8px;font-size:clamp(11px,2.2vw,16px)}
+#hud{position:absolute;left:8px;top:8px;background:#000a;border:2px solid var(--line);padding:4px 8px;font-size:clamp(11px,2.2vw,16px)}
+#hearts span{color:#555}#hearts span.on{color:var(--accent)}
+#dlg{position:absolute;left:3%;right:3%;bottom:4%;min-height:26%;background:var(--box);border:3px solid var(--line);padding:clamp(8px,2vw,16px);font-size:clamp(12px,2.6vw,20px);line-height:1.5}
+#name{position:absolute;left:12px;top:-16px;background:var(--accent);color:#fff;padding:1px 10px;border:2px solid var(--line);font-size:.85em}
+#name:empty{display:none}
+#arrow{position:absolute;right:10px;bottom:6px;animation:b .8s steps(2) infinite}
+@keyframes b{50%{transform:translateY(4px)}}
+#choices{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:clamp(6px,2vw,14px);background:#0007;padding:0 8%}
+#choices button{width:100%;font:inherit;font-size:clamp(12px,2.6vw,20px);background:var(--box);color:var(--txt);border:3px solid var(--line);padding:clamp(8px,1.8vw,14px);cursor:pointer}
+#choices button:hover{background:var(--accent)}
+#end{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:12px;background:#000c;text-align:center;font-size:clamp(14px,3vw,24px)}
+#end button{font:inherit;background:var(--accent);color:#fff;border:3px solid var(--line);padding:8px 20px;cursor:pointer}
+p.note{font-size:12px;opacity:.7;max-width:960px;margin:10px 0 0}
+</style>
+</head>
+<body>
+<h1>★ 동아리실의 봄 ★</h1>
+<div id="game">
+  <div id="bg"><div id="bgname"></div></div>
+  <canvas id="cv" width="384" height="216"></canvas>
+  <img id="photo" alt="">
+  <div id="hud">호감도 <span id="hearts"></span></div>
+  <div id="place"></div>
+  <div id="dlg"><div id="name"></div><div id="txt"></div><div id="arrow">▼</div></div>
+  <div id="choices"></div>
+  <div id="end"><div id="endtxt"></div><button id="again">처음부터 다시</button></div>
+</div>
+<p class="note">화면을 클릭하면 대사가 넘어가요. 캐릭터 사진은 코드 상단의 CHAR_PHOTO에 이미지 주소를 넣으면 도트 대신 표시돼요.</p>
+
+<script>
+// ===== 설정 =====
+// 배경 이미지: src에 파일 경로를 넣으면 이미지가 나오고, 비워두면 장소 이름만 표시돼요.
+const BACKGROUNDS={
+  club:     {name:'동아리실',   src:'', color:'#2b2a4d'},
+  classroom:{name:'강의실',     src:'', color:'#2a4a4d'},
+  pcbang:   {name:'PC방',       src:'', color:'#3a2a5d'},
+  conv:     {name:'편의점',     src:'', color:'#2a4d33'},
+  street:   {name:'캠퍼스 거리', src:'', color:'#4d3a2a'}
+};
+const CHAR_PHOTO = ""; // 예: "seoha.png" (비워두면 임시 도트 캐릭터 사용)
+const CHAR_NAME = "서하";
+
+// ===== 도트 그리기 (384x216) =====
+const cv = document.getElementById('cv'); let g = cv.getContext('2d');
+const R = (x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+const A = (a,f)=>{g.globalAlpha=a;f();g.globalAlpha=1};
+const E = (cx,cy,rx,ry,c)=>{g.fillStyle=c;for(let dy=-ry;dy<=ry;dy++){const w=Math.round(rx*Math.sqrt(Math.max(0,1-(dy*dy)/(ry*ry+.001))));g.fillRect(cx-w,cy+dy,w*2,1)}};
+
+function drawChar(e,t){
+  const bob=Math.round(Math.sin(t/400)*1.5),cx=192,y=12+bob;
+  const hair='#4a3030',hd='#35201f',skin='#ffd9bf',sh='#f0b99a',cl='#ff8fb0',cd='#e0698f';
+  const sur=e==='surprise';
+  E(cx,y+56,48,54,hd);R(cx-48,y+56,12,80,hd);R(cx+36,y+56,12,80,hd);
+  R(cx-8,y+88,16,20,sh);
+  E(cx,y+120,50,18,cl);R(cx-50,y+120,100,100,cl);
+  R(cx-66,y+126,18,90,cl);R(cx+48,y+126,18,90,cl);R(cx-66,y+126,4,90,cd);R(cx+62,y+126,4,90,cd);R(cx-2,y+124,2,100,cd);
+  R(cx-18,y+104,36,4,'#fff');for(let i=0;i<14;i++){R(cx-16+i,y+108+i,4,2,'#fff');R(cx+12-i,y+108+i,4,2,'#fff')}
+  R(cx-6,y+114,12,6,'#d33');R(cx-2,y+112,4,10,'#b22');
+  E(cx,y+54,38,42,skin);E(cx,y+78,28,16,skin);
+  A(.3,()=>R(cx-36,y+36,72,6,sh));
+  E(cx,y+26,42,20,hair);
+  for(let i=0;i<8;i++)R(cx-38+i*10,y+30,10,8+((i*5)%4)*3,hair);
+  R(cx-44,y+30,10,56,hair);R(cx+34,y+30,10,56,hair);
+  R(cx-20,y+12,26,3,'#7a5555');R(cx+8,y+16,12,2,'#7a5555');
+  R(cx+24,y+32,12,4,'#ff6b9a');R(cx+28,y+29,4,10,'#ff6b9a');
+  const ex=[cx-17,cx+17],ey=y+62;
+  R(cx-26,y+(sur?44:50),16,2,hd);R(cx+10,y+(sur?44:50),16,2,hd);
+  if(e==='smile')ex.forEach(x=>{for(let i=-8;i<=8;i++){const o=Math.round(5*(1-(i*i)/64));R(x+i,ey-o,2,3,'#2a1a1a')}});
+  else if(sur)ex.forEach(x=>{E(x,ey,9,11,'#fff');E(x,ey,5,6,'#3a2a55');E(x,ey,2,3,'#111');R(x-3,ey-4,3,3,'#fff')});
+  else ex.forEach(x=>{E(x,ey,8,10,'#fff');E(x,ey+1,6,9,'#3a2a70');E(x,ey+2,3,5,'#111');R(x-3,ey-4,3,3,'#fff');R(x+1,ey+3,2,2,'#cfe');R(x-9,ey-10,18,2,'#2a1a1a')});
+  A(.5,()=>{E(cx-26,y+76,8,4,'#ff8a8a');E(cx+26,y+76,8,4,'#ff8a8a')});
+  R(cx,y+74,2,3,sh);
+  if(e==='smile'){for(let dy=0;dy<=5;dy++){const w=Math.round(7*Math.sqrt(1-(dy*dy)/26));R(cx-w,y+84+dy,w*2,1,'#a02040')}E(cx,y+89,3,1,'#ff7a90')}
+  else if(sur)E(cx,y+87,4,6,'#a02040');
+  else{R(cx-5,y+86,10,2,'#c04050');R(cx-3,y+88,6,1,'#c04050')}
+}
+
+let expr='normal';
+function loop(t){g.clearRect(0,0,384,216);if(!CHAR_PHOTO&&showChar)drawChar(expr,t);requestAnimationFrame(loop)}
+
+// ===== 게임 로직 =====
+let showChar=false, aff=0, idx=0, typing=false, timer=null, waiting=false;
+const $=id=>document.getElementById(id);
+const photo=$('photo');
+if(CHAR_PHOTO){photo.src=CHAR_PHOTO;}
+
+const story=[
+ {bg:'club',n:'',t:'3월, 새 학기. 큰맘 먹고 찾아온 동아리실 문을 조심스럽게 열었다.'},
+ {n:'???',t:'어? 신입생이야? 어서 와!',e:'surprise',show:1},
+ {n:CHAR_NAME,t:'나는 3학년 한서하. 여기 부회장이야. 만나서 반가워!',e:'smile'},
+ {n:'나',t:'(밝은 웃음에 괜히 긴장이 풀린다.)',e:'smile'},
+ {n:CHAR_NAME,t:'근데 우리 동아리엔 어떻게 오게 된 거야?',e:'normal'},
+ {choice:[
+  {t:'① 그냥 재밌어 보여서요!',d:2,r:[{n:CHAR_NAME,t:'오, 그 마음가짐 마음에 든다! 우린 분위기가 제일 중요하거든.',e:'smile'}]},
+  {t:'② 동아리방에 에어컨 있다고 들어서요…',d:1,r:[{n:CHAR_NAME,t:'푸하하! 솔직하네. 맞아, 에어컨은 우리 자랑이야.',e:'smile'}]},
+  {t:'③ 친구 따라 왔어요.',d:0,r:[{n:CHAR_NAME,t:'아, 그렇구나. 그래도 와줘서 고마워.',e:'normal'}]}
+ ]},
+ {n:CHAR_NAME,t:'자, 일단 여기 앉아. 오늘은 첫날이니까 같이 이야기나 하자.',e:'smile'},
+ {end:1}
+];
+
+function setBG(key){
+  const b=BACKGROUNDS[key];if(!b)return;const el=$('bg');
+  el.style.backgroundColor=b.color;
+  el.style.backgroundImage=b.src?`url("${b.src}")`:'none';
+  $('bgname').textContent=b.src?'':b.name;
+  $('place').textContent=b.name;
+}
+function setHearts(){$('hearts').innerHTML=[0,1,2,3,4].map(i=>`<span class="${i<aff?'on':''}">♥</span>`).join('')}
+function setExpr(e){if(e)expr=e}
+
+function show(line){
+  if(line.bg)setBG(line.bg);
+  if(line.show!==undefined)showChar=!!line.show;
+  setExpr(line.e);
+  if(CHAR_PHOTO)photo.style.display=showChar?'block':'none';
+  $('name').textContent=line.n||'';
+  const el=$('txt'),full=line.t;let i=0;typing=true;el.textContent='';$('arrow').style.visibility='hidden';
+  clearInterval(timer);
+  timer=setInterval(()=>{el.textContent=full.slice(0,++i);if(i>=full.length)done()},35);
+  line._full=full;cur=line;
+}
+let cur=null;
+function done(){clearInterval(timer);typing=false;$('txt').textContent=cur.t;$('arrow').style.visibility='visible'}
+
+function next(){
+  if(waiting)return;
+  if(typing){done();return}
+  const line=story[idx++];
+  if(!line)return;
+  if(line.choice){openChoice(line.choice);return}
+  if(line.end){finish();return}
+  show(line);
+}
+
+function openChoice(list){
+  waiting=true;const box=$('choices');box.innerHTML='';box.style.display='flex';
+  list.forEach(c=>{
+    const b=document.createElement('button');b.textContent=c.t;
+    b.onclick=ev=>{ev.stopPropagation();aff+=c.d;setHearts();box.style.display='none';waiting=false;
+      story.splice(idx,0,...c.r);next()};
+    box.appendChild(b);
+  });
+}
+
+function finish(){
+  $('dlg').style.display='none';
+  const msg=aff>=2?'♥ 해피 엔딩 ♥<br>서하와 한층 가까워졌다!':aff===1?'★ 노멀 엔딩 ★<br>좋은 선배 한 명을 얻었다.':'… 아직은 어색한 사이 …<br>다음엔 더 잘해보자.';
+  $('endtxt').innerHTML=msg+'<br><small>호감도 '+aff+' / 프로토타입 끝</small>';
+  $('end').style.display='flex';
+}
+
+$('game').addEventListener('click',next);
+$('again').onclick=ev=>{ev.stopPropagation();location.reload()};
+setHearts();requestAnimationFrame(loop);next();
+</script>
+</body>
+</html>
